@@ -1628,6 +1628,9 @@ static int msm_gpio_irq_set_affinity(struct irq_data *d,
 	struct irq_data *gpio_irq_data;
 	struct msm_dir_conn *dc = NULL;
 
+	if (IS_ENABLED(CONFIG_IRQ_SBALANCE))
+		return 0;
+
 	for (i = n_dir_conns; i > 0; i--) {
 		dc = &pctrl->soc->dir_conn[i];
 		gpio_irq_data = irq_get_irq_data(dc->irq);
