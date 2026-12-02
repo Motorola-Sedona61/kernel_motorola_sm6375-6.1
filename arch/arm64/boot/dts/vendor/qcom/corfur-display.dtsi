@@ -5,10 +5,13 @@
 
 
 &sde_dsi {
+	/delete-property/ lab-supply;
+	/delete-property/ ibb-supply;
+	/delete-property/ vddio-supply;
 	/delete-property/ qcom,dsi-default-panel;
-	qcom,dsi-default-panel = <&dsi_vtdr6110c_visionox_video>;
-
 	/delete-property/ avdd-supply;
+
+	qcom,dsi-default-panel = <&dsi_vtdr6110c_visionox_video>;
 	vddio-supply = <&L13A>;
 };
 
@@ -32,6 +35,11 @@
 &display_panel_avdd {
 	/delete-property/ gpio;
 	/delete-property/ pinctrl-0;
+	status = "disabled";
+};
+
+&display_panel_ibb {
+	status = "disabled";
 };
 
 &dsi_vtdr6110c_visionox_video {
