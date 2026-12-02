@@ -46,6 +46,13 @@ config RHODEP_DTB
 	  Select the rhodep EVT1, EVT2, DVT1 and DVT2 device tree overlays.
 	  Rhodep shares the fogos Blair base device tree.
 
+config CORFUR_DTB
+	bool "Motorola Mobility Corfur Device DTB"
+	depends on MMI_DEVICE_DTBS
+	help
+	  Select the corfur DVT1B and DVT1D device tree overlays.
+	  Corfur shares the fogos Blair base device tree.
+
 config MALMO_DTB
 	depends on MMI_DEVICE_DTBS
 	default n

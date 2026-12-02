@@ -1606,7 +1606,7 @@ static const struct msm_pingroup blair_groups[] = {
 };
 
 #if IS_ENABLED(CONFIG_PINCTRL_MALMO) || IS_ENABLED(CONFIG_FOGOS_DTB) || \
-	IS_ENABLED(CONFIG_BANGKK_DTB)
+	IS_ENABLED(CONFIG_BANGKK_DTB) || IS_ENABLED(CONFIG_CORFUR_DTB)
 /*
 48 for audioPA (malmo) / NFC VEN (fogos, bangkk)
 17 for FPS
