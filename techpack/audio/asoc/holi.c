@@ -6007,7 +6007,8 @@ static void msm_holi_ignore_unwired_mi2s_links(struct snd_soc_card *card)
 	u32 lines;
 	int i;
 
-	if (!of_machine_is_compatible("qcom,blair-rhodep"))
+	if (!of_machine_is_compatible("qcom,blair-rhodep") &&
+	    !of_property_read_bool(card->dev->of_node, "motorola,skip-unwired-mi2s-links"))
 		return;
 
 	for (i = 0; i < card->num_links; i++) {

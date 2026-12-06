@@ -46,6 +46,7 @@
 };
 
 &holi_snd {
+	motorola,skip-unwired-mi2s-links;
 	qcom,msm-hs-linein-threshold = <4000>;
 };
 
