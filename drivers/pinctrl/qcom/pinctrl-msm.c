@@ -147,15 +147,26 @@ static const char * const pulls_no_keeper[] = {
 };
 
 #define MSM_ACCESSOR(name) \
-static u32 msm_readl_##name(struct msm_pinctrl *pctrl, \
+static __maybe_unused u32 msm_readl_##name(struct msm_pinctrl *pctrl, \
 			    const struct msm_pingroup *g) \
 { \
 	return readl(pctrl->regs[g->tile] + g->name##_reg); \
 } \
-static void msm_writel_##name(u32 val, struct msm_pinctrl *pctrl, \
+static __maybe_unused void msm_writel_##name(u32 val, struct msm_pinctrl *pctrl, \
 			      const struct msm_pingroup *g) \
 { \
 	writel(val, pctrl->regs[g->tile] + g->name##_reg); \
+} \
+static __maybe_unused u32 msm_readl_relaxed_##name(struct msm_pinctrl *pctrl, \
+			    const struct msm_pingroup *g) \
+{ \
+	return readl_relaxed(pctrl->regs[g->tile] + g->name##_reg); \
+} \
+static __maybe_unused void msm_writel_relaxed_##name(u32 val, \
+			      struct msm_pinctrl *pctrl, \
+			      const struct msm_pingroup *g) \
+{ \
+	writel_relaxed(val, pctrl->regs[g->tile] + g->name##_reg); \
 }
 
 MSM_ACCESSOR(ctl)
@@ -306,7 +317,7 @@ static int msm_pinmux_set_mux(struct pinctrl_dev *pctldev,
 
 	raw_spin_lock_irqsave(&pctrl->lock, flags);
 
-	val = msm_readl_ctl(pctrl, g);
+	val = msm_readl_relaxed_ctl(pctrl, g);
 
 	/*
 	 * If this is the first time muxing to GPIO and the direction is
@@ -316,14 +327,14 @@ static int msm_pinmux_set_mux(struct pinctrl_dev *pctldev,
 	 */
 	if (i == gpio_func && (val & BIT(g->oe_bit)) &&
 	    !test_and_set_bit(group, pctrl->ever_gpio)) {
-		u32 io_val = msm_readl_io(pctrl, g);
+		u32 io_val = msm_readl_relaxed_io(pctrl, g);
 
 		if (io_val & BIT(g->in_bit)) {
 			if (!(io_val & BIT(g->out_bit)))
-				msm_writel_io(io_val | BIT(g->out_bit), pctrl, g);
+				msm_writel_relaxed_io(io_val | BIT(g->out_bit), pctrl, g);
 		} else {
 			if (io_val & BIT(g->out_bit))
-				msm_writel_io(io_val & ~BIT(g->out_bit), pctrl, g);
+				msm_writel_relaxed_io(io_val & ~BIT(g->out_bit), pctrl, g);
 		}
 	}
 
@@ -342,7 +353,7 @@ static int msm_pinmux_set_mux(struct pinctrl_dev *pctldev,
 		}
 	}
 
-	msm_writel_ctl(val, pctrl, g);
+	msm_writel_relaxed_ctl(val, pctrl, g);
 
 	raw_spin_unlock_irqrestore(&pctrl->lock, flags);
 
@@ -599,23 +610,13 @@ static int msm_config_group_set(struct pinctrl_dev *pctldev,
 			else
 				arg = (arg / 2) - 1;
 			break;
-		case PIN_CONFIG_OUTPUT:
-			/* set output value */
-			raw_spin_lock_irqsave(&pctrl->lock, flags);
-			val = msm_readl_io(pctrl, g);
-			if (arg)
-				val |= BIT(g->out_bit);
-			else
-				val &= ~BIT(g->out_bit);
-			msm_writel_io(val, pctrl, g);
-			raw_spin_unlock_irqrestore(&pctrl->lock, flags);
-
-			/* enable output */
-			arg = 1;
-			break;
 		case PIN_CONFIG_INPUT_ENABLE:
 			/* disable output */
 			arg = 0;
+			break;
+		case PIN_CONFIG_OUTPUT:
+		case PIN_CONFIG_OUTPUT_ENABLE:
+			arg = !!arg;
 			break;
 		case MSM_PIN_CONFIG_APPS:
 			owner_update = 1;
@@ -644,10 +645,20 @@ static int msm_config_group_set(struct pinctrl_dev *pctldev,
 			continue;
 
 		raw_spin_lock_irqsave(&pctrl->lock, flags);
-		val = msm_readl_ctl(pctrl, g);
+		if (param == PIN_CONFIG_OUTPUT) {
+			/* Set the output latch before enabling the driver. */
+			val = msm_readl_relaxed_io(pctrl, g);
+			if (arg)
+				val |= BIT(g->out_bit);
+			else
+				val &= ~BIT(g->out_bit);
+			msm_writel_relaxed_io(val, pctrl, g);
+			arg = 1;
+		}
+		val = msm_readl_relaxed_ctl(pctrl, g);
 		val &= ~(mask << bit);
 		val |= arg << bit;
-		msm_writel_ctl(val, pctrl, g);
+		msm_writel_relaxed_ctl(val, pctrl, g);
 		raw_spin_unlock_irqrestore(&pctrl->lock, flags);
 	}
 
@@ -687,9 +698,9 @@ static int msm_gpio_direction_input(struct gpio_chip *chip, unsigned offset)
 
 	raw_spin_lock_irqsave(&pctrl->lock, flags);
 
-	val = msm_readl_ctl(pctrl, g);
+	val = msm_readl_relaxed_ctl(pctrl, g);
 	val &= ~BIT(g->oe_bit);
-	msm_writel_ctl(val, pctrl, g);
+	msm_writel_relaxed_ctl(val, pctrl, g);
 
 	raw_spin_unlock_irqrestore(&pctrl->lock, flags);
 
@@ -707,14 +718,14 @@ static int msm_gpio_direction_output(struct gpio_chip *chip, unsigned offset, in
 
 	raw_spin_lock_irqsave(&pctrl->lock, flags);
 
-	val = msm_readl_io(pctrl, g);
+	val = msm_readl_relaxed_io(pctrl, g);
 	if (value)
 		val |= BIT(g->out_bit);
 	else
 		val &= ~BIT(g->out_bit);
-	msm_writel_io(val, pctrl, g);
+	msm_writel_relaxed_io(val, pctrl, g);
 
-	val = msm_readl_ctl(pctrl, g);
+	val = msm_readl_relaxed_ctl(pctrl, g);
 	val |= BIT(g->oe_bit);
 	msm_writel_ctl(val, pctrl, g);
 
@@ -731,7 +742,7 @@ static int msm_gpio_get_direction(struct gpio_chip *chip, unsigned int offset)
 
 	g = &pctrl->soc->groups[offset];
 
-	val = msm_readl_ctl(pctrl, g);
+	val = msm_readl_relaxed_ctl(pctrl, g);
 
 	return val & BIT(g->oe_bit) ? GPIO_LINE_DIRECTION_OUT :
 				      GPIO_LINE_DIRECTION_IN;
@@ -745,7 +756,7 @@ static int msm_gpio_get(struct gpio_chip *chip, unsigned offset)
 
 	g = &pctrl->soc->groups[offset];
 
-	val = msm_readl_io(pctrl, g);
+	val = msm_readl_relaxed_io(pctrl, g);
 	return !!(val & BIT(g->in_bit));
 }
 
@@ -760,12 +771,12 @@ static void msm_gpio_set(struct gpio_chip *chip, unsigned offset, int value)
 
 	raw_spin_lock_irqsave(&pctrl->lock, flags);
 
-	val = msm_readl_io(pctrl, g);
+	val = msm_readl_relaxed_io(pctrl, g);
 	if (value)
 		val |= BIT(g->out_bit);
 	else
 		val &= ~BIT(g->out_bit);
-	msm_writel_io(val, pctrl, g);
+	msm_writel_relaxed_io(val, pctrl, g);
 
 	raw_spin_unlock_irqrestore(&pctrl->lock, flags);
 }
@@ -1094,12 +1105,12 @@ static void msm_gpio_update_dual_edge_pos(struct msm_pinctrl *pctrl,
 	do {
 		val = msm_readl_io(pctrl, g) & BIT(g->in_bit);
 
-		pol = msm_readl_intr_cfg(pctrl, g);
+		pol = msm_readl_relaxed_intr_cfg(pctrl, g);
 		pol ^= BIT(g->intr_polarity_bit);
 		msm_writel_intr_cfg(pol, pctrl, g);
 
-		val2 = msm_readl_io(pctrl, g) & BIT(g->in_bit);
-		intstat = msm_readl_intr_status(pctrl, g);
+		val2 = msm_readl_relaxed_io(pctrl, g) & BIT(g->in_bit);
+		intstat = msm_readl_relaxed_intr_status(pctrl, g);
 		if (intstat || (val == val2))
 			return;
 	} while (loop_limit-- > 0);
@@ -1125,7 +1136,7 @@ static void msm_gpio_irq_mask(struct irq_data *d)
 
 	raw_spin_lock_irqsave(&pctrl->lock, flags);
 
-	val = msm_readl_intr_cfg(pctrl, g);
+	val = msm_readl_relaxed_intr_cfg(pctrl, g);
 	/*
 	 * There are two bits that control interrupt forwarding to the CPU. The
 	 * RAW_STATUS_EN bit causes the level or edge sensed on the line to be
@@ -1150,7 +1161,7 @@ static void msm_gpio_irq_mask(struct irq_data *d)
 		val &= ~BIT(g->intr_raw_status_bit);
 
 	val &= ~BIT(g->intr_enable_bit);
-	msm_writel_intr_cfg(val, pctrl, g);
+	msm_writel_relaxed_intr_cfg(val, pctrl, g);
 
 	clear_bit(d->hwirq, pctrl->enabled_irqs);
 
@@ -1175,7 +1186,7 @@ static void msm_gpio_irq_unmask(struct irq_data *d)
 
 	raw_spin_lock_irqsave(&pctrl->lock, flags);
 
-	val = msm_readl_intr_cfg(pctrl, g);
+	val = msm_readl_relaxed_intr_cfg(pctrl, g);
 	val |= BIT(g->intr_raw_status_bit);
 	val |= BIT(g->intr_enable_bit);
 	msm_writel_intr_cfg(val, pctrl, g);
@@ -1464,10 +1475,10 @@ static int msm_gpio_irq_set_type(struct irq_data *d, unsigned int type)
 				"Failed routing %lu interrupt to Apps proc",
 				d->hwirq);
 	} else {
-		val = msm_readl_intr_target(pctrl, g);
+		val = msm_readl_relaxed_intr_target(pctrl, g);
 		val &= ~(7 << g->intr_target_bit);
 		val |= g->intr_target_kpss_val << g->intr_target_bit;
-		msm_writel_intr_target(val, pctrl, g);
+		msm_writel_relaxed_intr_target(val, pctrl, g);
 	}
 
 	/* Update configuration for gpio.
@@ -1475,7 +1486,7 @@ static int msm_gpio_irq_set_type(struct irq_data *d, unsigned int type)
 	 * internal circuitry of TLMM, toggling the RAW_STATUS
 	 * could cause the INTR_STATUS to be set for EDGE interrupts.
 	 */
-	val = oldval = msm_readl_intr_cfg(pctrl, g);
+	val = oldval = msm_readl_relaxed_intr_cfg(pctrl, g);
 	val |= BIT(g->intr_raw_status_bit);
 	if (g->intr_detection_width == 2) {
 		val &= ~(3 << g->intr_detection_bit);
@@ -1715,7 +1726,7 @@ static void msm_gpio_irq_handler(struct irq_desc *desc)
 	 */
 	for_each_set_bit(i, pctrl->enabled_irqs, pctrl->chip.ngpio) {
 		g = &pctrl->soc->groups[i];
-		val = msm_readl_intr_status(pctrl, g);
+		val = msm_readl_relaxed_intr_status(pctrl, g);
 		if (val & BIT(g->intr_status_bit)) {
 			generic_handle_domain_irq(gc->irq.domain, i);
 			handled++;
@@ -1762,10 +1773,10 @@ static int msm_gpio_wakeirq(struct gpio_chip *gc,
 		if (!g->intr_wakeup_present_bit)
 			return 0;
 
-		intr_cfg = msm_readl_intr_cfg(pctrl, g);
+		intr_cfg = msm_readl_relaxed_intr_cfg(pctrl, g);
 		if (intr_cfg & BIT(g->intr_wakeup_present_bit)) {
 			intr_cfg |= BIT(g->intr_wakeup_enable_bit);
-			msm_writel_intr_cfg(intr_cfg, pctrl, g);
+			msm_writel_relaxed_intr_cfg(intr_cfg, pctrl, g);
 		}
 	}
 
